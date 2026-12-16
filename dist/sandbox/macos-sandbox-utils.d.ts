@@ -55,6 +55,13 @@ export interface SandboxViolationEvent {
 }
 export type SandboxViolationCallback = (violation: SandboxViolationEvent) => void;
 /**
+ * Read-only sysctls Chrome/Chromium query at startup that the base profile
+ * does not allow. Granted only with allowBrowserProcess.
+ * kern.hv_vmm_present is required: Chrome's base::mac::IsVirtualMachine()
+ * PCHECKs sysctlbyname and aborts the browser process on EPERM.
+ */
+export declare const BROWSER_SYSCTL_READS: readonly string[];
+/**
  * Wrap command with macOS sandbox
  */
 export declare function wrapCommandWithSandboxMacOS(params: MacOSSandboxParams): string;
