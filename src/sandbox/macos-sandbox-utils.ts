@@ -470,6 +470,22 @@ function generateWriteRules(
 }
 
 /**
+ * Read-only sysctls Chrome/Chromium query at startup that the base profile
+ * does not allow. Granted only with allowBrowserProcess.
+ * kern.hv_vmm_present is required: Chrome's base::mac::IsVirtualMachine()
+ * PCHECKs sysctlbyname and aborts the browser process on EPERM.
+ */
+export const BROWSER_SYSCTL_READS: readonly string[] = [
+  'hw.model',
+  'hw.product',
+  'hw.target',
+  'kern.boottime',
+  'kern.hv_vmm_present',
+  'machdep.virtual_address_size',
+  'sysctl.proc_translated',
+]
+
+/**
  * Generate complete sandbox profile
  */
 function generateSandboxProfile({
@@ -894,6 +910,18 @@ function generateSandboxProfile({
       '; Shared memory with non-sandboxed processes (e.g. renderer ↔ GPU)',
     )
     profile.push('(allow ipc-posix-shm*)')
+    profile.push('')
+    profile.push(
+      '; Read-only identity sysctls Chrome probes at startup. kern.hv_vmm_present',
+    )
+    profile.push(
+      '; is fatal when denied: base::mac::IsVirtualMachine() PCHECKs the call.',
+    )
+    profile.push('(allow sysctl-read')
+    for (const name of BROWSER_SYSCTL_READS) {
+      profile.push(`  (sysctl-name "${name}")`)
+    }
+    profile.push(')')
   }
 
   return profile.join('\n')
