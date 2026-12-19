@@ -16,7 +16,10 @@ jobs:
       matrix:
         include:
           - arch: x86-64
-            runner: ubuntu-latest
+            # Pinned: ubuntu-latest is 26.04, whose default AppArmor
+            # bwrap-userns-restrict profile strips capabilities from bwrap
+            # children, so apply-seccomp cannot set up its nested userns.
+            runner: ubuntu-24.04
             os: linux
           - arch: arm64
             runner: ubuntu-24.04-arm
@@ -186,7 +189,10 @@ jobs:
       matrix:
         include:
           - arch: x86-64
-            runner: ubuntu-latest
+            # Pinned: ubuntu-latest is 26.04, whose default AppArmor
+            # bwrap-userns-restrict profile strips capabilities from bwrap
+            # children, so apply-seccomp cannot set up its nested userns.
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
 
