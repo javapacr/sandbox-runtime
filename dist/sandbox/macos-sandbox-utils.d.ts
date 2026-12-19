@@ -38,15 +38,11 @@ export interface MacOSSandboxParams {
     ignoreViolations?: IgnoreViolationsConfig | undefined;
     allowPty?: boolean;
     allowBrowserProcess?: boolean;
+    allowProcessSignals?: boolean;
     enableWeakerNetworkIsolation?: boolean;
     allowAppleEvents?: boolean;
     binShell?: string;
 }
-/**
- * Get mandatory deny patterns as glob patterns (no filesystem scanning).
- * macOS sandbox profile supports regex/glob matching directly via globToRegex().
- */
-export declare function macGetMandatoryDenyPatterns(): string[];
 export interface SandboxViolationEvent {
     line: string;
     command?: string;

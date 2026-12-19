@@ -3,7 +3,7 @@
  * This is the main configuration interface that consumers pass to SandboxManager.initialize()
  */
 import type { FilterRequestCallback } from './request-filter.js';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 /**
  * One parsed `network.allowedIPs` entry: `<ip|cidr>[:<port>]`.
  */
@@ -657,22 +657,6 @@ export declare const FilesystemConfigSchema: z.ZodObject<{
  */
 export declare const IgnoreViolationsConfigSchema: z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString, "many">>;
 /**
- * Ripgrep configuration schema
- */
-export declare const RipgrepConfigSchema: z.ZodObject<{
-    command: z.ZodString;
-    args: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-    argv0: z.ZodOptional<z.ZodString>;
-}, "strip", z.ZodTypeAny, {
-    command: string;
-    args?: string[] | undefined;
-    argv0?: string | undefined;
-}, {
-    command: string;
-    args?: string[] | undefined;
-    argv0?: string | undefined;
-}>;
-/**
  * Configuration for locating/invoking the `srt-win` helper (Windows
  * only). An embedder that links `srt-win`'s CLI into its own
  * multicall binary points `path` at that binary; spawns then pass
@@ -737,11 +721,11 @@ export declare const SeccompConfigSchema: z.ZodObject<{
     applyPath: z.ZodOptional<z.ZodString>;
     argv0: z.ZodOptional<z.ZodString>;
 }, "strip", z.ZodTypeAny, {
-    argv0?: string | undefined;
     applyPath?: string | undefined;
+    argv0?: string | undefined;
 }, {
-    argv0?: string | undefined;
     applyPath?: string | undefined;
+    argv0?: string | undefined;
 }>;
 /**
  * Main configuration schema for Sandbox Runtime validation
@@ -1062,31 +1046,18 @@ export declare const SandboxRuntimeConfigSchema: z.ZodEffects<z.ZodObject<{
     enableWeakerNestedSandbox: z.ZodOptional<z.ZodBoolean>;
     enableWeakerNetworkIsolation: z.ZodOptional<z.ZodBoolean>;
     allowAppleEvents: z.ZodOptional<z.ZodBoolean>;
-    ripgrep: z.ZodOptional<z.ZodObject<{
-        command: z.ZodString;
-        args: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-        argv0: z.ZodOptional<z.ZodString>;
-    }, "strip", z.ZodTypeAny, {
-        command: string;
-        args?: string[] | undefined;
-        argv0?: string | undefined;
-    }, {
-        command: string;
-        args?: string[] | undefined;
-        argv0?: string | undefined;
-    }>>;
-    mandatoryDenySearchDepth: z.ZodOptional<z.ZodNumber>;
+    allowProcessSignals: z.ZodOptional<z.ZodBoolean>;
     allowPty: z.ZodOptional<z.ZodBoolean>;
     allowBrowserProcess: z.ZodOptional<z.ZodBoolean>;
     seccomp: z.ZodOptional<z.ZodObject<{
         applyPath: z.ZodOptional<z.ZodString>;
         argv0: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        argv0?: string | undefined;
         applyPath?: string | undefined;
+        argv0?: string | undefined;
     }, {
-        argv0?: string | undefined;
         applyPath?: string | undefined;
+        argv0?: string | undefined;
     }>>;
     bwrapPath: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
     socatPath: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
@@ -1182,17 +1153,12 @@ export declare const SandboxRuntimeConfigSchema: z.ZodEffects<z.ZodObject<{
     enableWeakerNestedSandbox?: boolean | undefined;
     enableWeakerNetworkIsolation?: boolean | undefined;
     allowAppleEvents?: boolean | undefined;
-    ripgrep?: {
-        command: string;
-        args?: string[] | undefined;
-        argv0?: string | undefined;
-    } | undefined;
-    mandatoryDenySearchDepth?: number | undefined;
+    allowProcessSignals?: boolean | undefined;
     allowPty?: boolean | undefined;
     allowBrowserProcess?: boolean | undefined;
     seccomp?: {
-        argv0?: string | undefined;
         applyPath?: string | undefined;
+        argv0?: string | undefined;
     } | undefined;
     bwrapPath?: string | undefined;
     socatPath?: string | undefined;
@@ -1268,17 +1234,12 @@ export declare const SandboxRuntimeConfigSchema: z.ZodEffects<z.ZodObject<{
     enableWeakerNestedSandbox?: boolean | undefined;
     enableWeakerNetworkIsolation?: boolean | undefined;
     allowAppleEvents?: boolean | undefined;
-    ripgrep?: {
-        command: string;
-        args?: string[] | undefined;
-        argv0?: string | undefined;
-    } | undefined;
-    mandatoryDenySearchDepth?: number | undefined;
+    allowProcessSignals?: boolean | undefined;
     allowPty?: boolean | undefined;
     allowBrowserProcess?: boolean | undefined;
     seccomp?: {
-        argv0?: string | undefined;
         applyPath?: string | undefined;
+        argv0?: string | undefined;
     } | undefined;
     bwrapPath?: string | undefined;
     socatPath?: string | undefined;
@@ -1354,17 +1315,12 @@ export declare const SandboxRuntimeConfigSchema: z.ZodEffects<z.ZodObject<{
     enableWeakerNestedSandbox?: boolean | undefined;
     enableWeakerNetworkIsolation?: boolean | undefined;
     allowAppleEvents?: boolean | undefined;
-    ripgrep?: {
-        command: string;
-        args?: string[] | undefined;
-        argv0?: string | undefined;
-    } | undefined;
-    mandatoryDenySearchDepth?: number | undefined;
+    allowProcessSignals?: boolean | undefined;
     allowPty?: boolean | undefined;
     allowBrowserProcess?: boolean | undefined;
     seccomp?: {
-        argv0?: string | undefined;
         applyPath?: string | undefined;
+        argv0?: string | undefined;
     } | undefined;
     bwrapPath?: string | undefined;
     socatPath?: string | undefined;
@@ -1440,17 +1396,12 @@ export declare const SandboxRuntimeConfigSchema: z.ZodEffects<z.ZodObject<{
     enableWeakerNestedSandbox?: boolean | undefined;
     enableWeakerNetworkIsolation?: boolean | undefined;
     allowAppleEvents?: boolean | undefined;
-    ripgrep?: {
-        command: string;
-        args?: string[] | undefined;
-        argv0?: string | undefined;
-    } | undefined;
-    mandatoryDenySearchDepth?: number | undefined;
+    allowProcessSignals?: boolean | undefined;
     allowPty?: boolean | undefined;
     allowBrowserProcess?: boolean | undefined;
     seccomp?: {
-        argv0?: string | undefined;
         applyPath?: string | undefined;
+        argv0?: string | undefined;
     } | undefined;
     bwrapPath?: string | undefined;
     socatPath?: string | undefined;
@@ -1473,7 +1424,6 @@ export type CredentialFileConfig = z.infer<typeof CredentialFileConfigSchema>;
 export type CredentialEnvVarConfig = z.infer<typeof CredentialEnvVarConfigSchema>;
 export type CredentialsConfig = z.infer<typeof CredentialsConfigSchema>;
 export type IgnoreViolationsConfig = z.infer<typeof IgnoreViolationsConfigSchema>;
-export type RipgrepConfig = z.infer<typeof RipgrepConfigSchema>;
 export type SeccompConfig = z.infer<typeof SeccompConfigSchema>;
 export type SrtWinConfig = z.infer<typeof SrtWinConfigSchema>;
 export type WindowsConfig = z.infer<typeof WindowsConfigSchema>;

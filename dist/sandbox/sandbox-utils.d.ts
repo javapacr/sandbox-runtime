@@ -1,28 +1,4 @@
 /**
- * Dangerous files that should be protected from writes.
- * These files can be used for code execution or data exfiltration.
- */
-export declare const DANGEROUS_FILES: readonly [".gitconfig", ".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".profile", ".ripgreprc", ".mcp.json"];
-/**
- * Dangerous directories that should be protected from writes.
- * These directories contain sensitive configuration or executable files.
- */
-export declare const DANGEROUS_DIRECTORIES: readonly [];
-/**
- * Get the list of dangerous directories to deny writes to.
- */
-export declare function getDangerousDirectories(): string[];
-/**
- * Normalizes a path for case-insensitive comparison.
- * This prevents bypassing security checks using mixed-case paths on case-insensitive
- * filesystems (macOS/Windows) like `.cLauDe/Settings.locaL.json`.
- *
- * We always normalize to lowercase regardless of platform for consistent security.
- * @param path The path to normalize
- * @returns The lowercase path for safe comparison
- */
-export declare function normalizeCaseForComparison(pathStr: string): string;
-/**
  * Check if a path pattern contains glob characters
  */
 export declare function containsGlobChars(pathPattern: string): boolean;

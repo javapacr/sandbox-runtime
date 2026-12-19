@@ -16,7 +16,6 @@ import {
   type MitmCA,
 } from './mitm-ca.js'
 import { logForDebugging } from '../utils/debug.js'
-import { whichSync } from '../utils/which.js'
 import { getPlatform, getWslVersion } from '../utils/platform.js'
 import * as fs from 'fs'
 import { randomBytes, X509Certificate } from 'node:crypto'
@@ -72,6 +71,10 @@ import {
   expandGlobPattern,
 } from './sandbox-utils.js'
 import { SandboxViolationStore } from './sandbox-violation-store.js'
+import {
+  DEFAULT_SANDBOX_TMPDIR,
+  ensureSandboxTempDirectory,
+} from './sandbox-temp-dir.js'
 import type { MutateForwardedHeaders } from './request-filter.js'
 import {
   canonicalizeHost,
@@ -139,10 +142,7 @@ export interface ISandboxManager {
   ): Promise<void>
   isSupportedPlatform(): boolean
   isSandboxingEnabled(): boolean
-  checkDependencies(ripgrepConfig?: {
-    command: string
-    args?: string[]
-  }): SandboxDependencyCheck
+  checkDependencies(): SandboxDependencyCheck
   getFsReadConfig(): FsReadRestrictionConfig
   getFsWriteConfig(): FsWriteRestrictionConfig
   getNetworkRestrictionConfig(): NetworkRestrictionConfig
@@ -803,13 +803,9 @@ function createManager(legacySingleton: boolean): ISandboxManager {
 
   /**
    * Check sandbox dependencies for the current platform
-   * @param ripgrepConfig - Ripgrep command to check. If not provided, uses config from initialization or defaults to 'rg'
    * @returns { warnings, errors } - errors mean sandbox cannot run, warnings mean degraded functionality
    */
-  function checkDependencies(ripgrepConfig?: {
-    command: string
-    args?: string[]
-  }): SandboxDependencyCheck {
+  function checkDependencies(): SandboxDependencyCheck {
     if (!isSupportedPlatform()) {
       return { errors: ['Unsupported platform'], warnings: [] }
     }
@@ -819,18 +815,11 @@ function createManager(legacySingleton: boolean): ISandboxManager {
 
     const platform = getPlatform()
     if (platform === 'linux') {
-      // ripgrep is Linux-only: it's used by linuxGetMandatoryDenyPaths() to
-      // expand glob deny-patterns to concrete paths for bwrap. macOS seatbelt
-      // profiles take regex patterns directly, so rg is never invoked there.
-      const rgToCheck = ripgrepConfig ?? config?.ripgrep ?? { command: 'rg' }
-      if (whichSync(rgToCheck.command) === null) {
-        errors.push(`ripgrep (${rgToCheck.command}) not found`)
-      }
-
       const linuxDeps = checkLinuxDependencies({
         seccompConfig: config?.seccomp,
         bwrapPath: config?.bwrapPath,
         socatPath: config?.socatPath,
+        enableWeakerNestedSandbox: config?.enableWeakerNestedSandbox,
       })
       errors.push(...linuxDeps.errors)
       warnings.push(...linuxDeps.warnings)
@@ -1200,14 +1189,6 @@ function createManager(legacySingleton: boolean): ISandboxManager {
     return config?.allowAppleEvents
   }
 
-  function getRipgrepConfig(): { command: string; args?: string[] } {
-    return config?.ripgrep ?? { command: 'rg' }
-  }
-
-  function getMandatoryDenySearchDepth(): number {
-    return config?.mandatoryDenySearchDepth ?? 3
-  }
-
   function getSeccompConfig(): SeccompConfig | undefined {
     return config?.seccomp
   }
@@ -1282,6 +1263,7 @@ function createManager(legacySingleton: boolean): ISandboxManager {
     customConfig?: Partial<SandboxRuntimeConfig>,
     abortSignal?: AbortSignal,
   ): Promise<string> {
+    abortSignal?.throwIfAborted()
     const platform = getPlatform()
 
     warnAllowedIPsIgnoredOutsideMacOS(customConfig)
@@ -1300,6 +1282,10 @@ function createManager(legacySingleton: boolean): ISandboxManager {
         ? (customConfig.filesystem.disabled ?? false)
         : (config?.filesystem.disabled ?? false)
 
+    if (!fsDisabled && (platform === 'macos' || platform === 'linux')) {
+      ensureSandboxTempDirectory(DEFAULT_SANDBOX_TMPDIR)
+    }
+
     // Credential env handling is independent of filesystem policy: unsetEnvVars /
     // setEnvVars must be applied even when fsDisabled (the credential file
     // deny-reads are dropped, but env scrubbing still happens).
@@ -1310,7 +1296,7 @@ function createManager(legacySingleton: boolean): ISandboxManager {
 
     // Get configs - use custom if provided, otherwise fall back to main config
     // If neither exists, defaults to empty arrays (most restrictive)
-    // Always include default system write paths (like /dev/null, /tmp/claude)
+    // Always include default system write paths (like /dev/null, /tmp/agents)
     //
     // Strip trailing /** and filter remaining globs on Linux (bwrap needs
     // real paths, not globs; macOS subpath matching is also recursive so
@@ -1424,7 +1410,7 @@ function createManager(legacySingleton: boolean): ISandboxManager {
 
     switch (platform) {
       case 'macos':
-        // macOS sandbox profile supports glob patterns directly, no ripgrep needed
+        // macOS sandbox profiles support glob patterns directly.
         return wrapCommandWithSandboxMacOS({
           command,
           needsNetworkRestriction,
@@ -1446,6 +1432,8 @@ function createManager(legacySingleton: boolean): ISandboxManager {
           ignoreViolations: getIgnoreViolations(),
           allowPty,
           allowBrowserProcess,
+          allowProcessSignals:
+            customConfig?.allowProcessSignals ?? config?.allowProcessSignals,
           enableWeakerNetworkIsolation: getEnableWeakerNetworkIsolation(),
           allowAppleEvents: getAllowAppleEvents(),
           binShell,
@@ -1479,13 +1467,10 @@ function createManager(legacySingleton: boolean): ISandboxManager {
           enableWeakerNestedSandbox: getEnableWeakerNestedSandbox(),
           allowAllUnixSockets: getAllowAllUnixSockets(),
           binShell,
-          ripgrepConfig: getRipgrepConfig(),
-          mandatoryDenySearchDepth: getMandatoryDenySearchDepth(),
           seccompConfig: getSeccompConfig(),
           bwrapPath: config?.bwrapPath,
           socatPath: config?.socatPath,
           observeSocketPath: linuxMonitor?.observeSocketPath,
-          abortSignal,
         })
 
       case 'windows':

@@ -4,26 +4,7 @@ import * as path from 'path';
 import { logForDebugging } from '../utils/debug.js';
 import { whichSync } from '../utils/which.js';
 import { parseAllowedIPEntry } from './sandbox-config.js';
-import { normalizePathForSandbox, generateProxyEnvVars, encodeSandboxedCommand, decodeSandboxedCommand, containsGlobChars, globToRegex, DANGEROUS_FILES, getDangerousDirectories, } from './sandbox-utils.js';
-/**
- * Get mandatory deny patterns as glob patterns (no filesystem scanning).
- * macOS sandbox profile supports regex/glob matching directly via globToRegex().
- */
-export function macGetMandatoryDenyPatterns() {
-    const cwd = process.cwd();
-    const denyPaths = [];
-    // Dangerous files - static paths in CWD + glob patterns for subtree
-    for (const fileName of DANGEROUS_FILES) {
-        denyPaths.push(path.resolve(cwd, fileName));
-        denyPaths.push(`**/${fileName}`);
-    }
-    // Dangerous directories
-    for (const dirName of getDangerousDirectories()) {
-        denyPaths.push(path.resolve(cwd, dirName));
-        denyPaths.push(`**/${dirName}/**`);
-    }
-    return [...new Set(denyPaths)];
-}
+import { normalizePathForSandbox, generateProxyEnvVars, encodeSandboxedCommand, decodeSandboxedCommand, containsGlobChars, globToRegex, } from './sandbox-utils.js';
 const sessionSuffix = `_${Math.random().toString(36).slice(2, 11)}_SBX`;
 // Once-per-process notices for network.allowedIPs degradation (see the
 // emission site in generateSandboxProfile). Warn-once keeps per-command
@@ -153,6 +134,15 @@ function generateMoveBlockingRules(pathPatterns, logTag) {
  *   (deny file-read* ...)     ← deny broad regions
  *   (allow file-read* ...)    ← re-allow specific paths within denied regions
  */
+/** Directory containing a glob's static prefix, or undefined at the root. */
+function globBaseDir(globPath) {
+    const staticPrefix = globPath.split(/[*?[\]]/)[0];
+    if (!staticPrefix || staticPrefix === '/')
+        return undefined;
+    return staticPrefix.endsWith('/')
+        ? staticPrefix.slice(0, -1)
+        : path.dirname(staticPrefix);
+}
 function generateReadRules(config, logTag, writeAllowPaths) {
     if (!config) {
         return [`(allow file-read*)`];
@@ -195,15 +185,23 @@ function generateReadRules(config, logTag, writeAllowPaths) {
             rules.push(`(allow file-read*`, `  (subpath ${escapePath(normalizedPath)})`, `  (with message "${logTag}"))`);
         }
     }
-    // A literal denyOnly path nested inside a literal allowWithinDeny subpath
-    // would otherwise be re-allowed (last-match-wins). Re-emit it so the
-    // more-specific deny lands last. Glob denies aren't re-emitted: nesting
-    // of regex-vs-subpath isn't decidable here, and the schema's denyReadAlways
-    // is the explicit lever for that case.
+    // A denyOnly path nested inside a literal allowWithinDeny subpath would
+    // otherwise be re-allowed (last-match-wins). Re-emit it so the
+    // more-specific deny lands last. A literal deny is more specific when it
+    // lies strictly under the allowed subpath. A glob deny is more specific
+    // when its static base directory is the allowed subpath or lies under it
+    // (e.g. `/work/**/*.pem` under `/work`); a broader glob such as
+    // `/Users/**` stays overridden by a narrower allow.
     for (const denyPath of config.denyOnly || []) {
-        if (containsGlobChars(denyPath))
-            continue;
         const normalized = normalizePathForSandbox(denyPath);
+        if (containsGlobChars(normalized)) {
+            const baseDir = globBaseDir(normalized);
+            if (baseDir &&
+                allowedSubpaths.some(a => baseDir === a || baseDir.startsWith(a + '/'))) {
+                rules.push(`(deny file-read*`, `  (regex ${escapePath(globToRegex(normalized))})`, `  (with message "${logTag}"))`);
+            }
+            continue;
+        }
         if (allowedSubpaths.some(a => normalized.startsWith(a + '/'))) {
             rules.push(`(deny file-read*`, `  (subpath ${escapePath(normalized)})`, `  (with message "${logTag}"))`);
         }
@@ -270,11 +268,7 @@ function generateWriteRules(config, logTag) {
             rules.push(`(allow file-write*`, `  (subpath ${escapePath(normalizedPath)})`, `  (with message "${logTag}"))`);
         }
     }
-    // Combine user-specified and mandatory deny patterns (no ripgrep needed on macOS)
-    const denyPaths = [
-        ...(config.denyWithinAllow || []),
-        ...macGetMandatoryDenyPatterns(),
-    ];
+    const denyPaths = config.denyWithinAllow || [];
     for (const pathPattern of denyPaths) {
         const normalizedPath = normalizePathForSandbox(pathPattern);
         if (containsGlobChars(normalizedPath)) {
@@ -309,7 +303,7 @@ export const BROWSER_SYSCTL_READS = [
 /**
  * Generate complete sandbox profile
  */
-function generateSandboxProfile({ readConfig, writeConfig, httpProxyPort, socksProxyPort, needsNetworkRestriction, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, allowedIPs, allowPty, allowBrowserProcess = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, logTag, }) {
+function generateSandboxProfile({ readConfig, writeConfig, httpProxyPort, socksProxyPort, needsNetworkRestriction, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, allowedIPs, allowPty, allowBrowserProcess = false, allowProcessSignals = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, logTag, }) {
     const profile = [
         '(version 1)',
         `(deny default (with message "${logTag}"))`,
@@ -321,7 +315,9 @@ function generateSandboxProfile({ readConfig, writeConfig, httpProxyPort, socksP
         '(allow process-exec)',
         '(allow process-fork)',
         '(allow process-info* (target same-sandbox))',
-        '(allow signal (target same-sandbox))',
+        allowProcessSignals
+            ? '(allow signal)'
+            : '(allow signal (target same-sandbox))',
         '(allow mach-priv-task-port (target same-sandbox))',
         '',
         '; User preferences',
@@ -678,7 +674,7 @@ function escapePath(pathStr) {
  * Wrap command with macOS sandbox
  */
 export function wrapCommandWithSandboxMacOS(params) {
-    const { command, needsNetworkRestriction, httpProxyPort, socksProxyPort, proxyAuthToken, caCertPath, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, allowedIPs, readConfig: readConfigIn, writeConfig, unsetEnvVars, setEnvVars, maskedFileBinds, allowPty, allowBrowserProcess = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, binShell, } = params;
+    const { command, needsNetworkRestriction, httpProxyPort, socksProxyPort, proxyAuthToken, caCertPath, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, allowedIPs, readConfig: readConfigIn, writeConfig, unsetEnvVars, setEnvVars, maskedFileBinds, allowPty, allowBrowserProcess = false, allowProcessSignals = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, binShell, } = params;
     // SBPL cannot redirect a read to different bytes, so whole-file masking
     // degrades to read-deny on macOS: the sandboxed process gets EPERM
     // instead of the sentinel. The DYLD interposer (a later step) lifts
@@ -724,6 +720,7 @@ export function wrapCommandWithSandboxMacOS(params) {
         allowedIPs,
         allowPty,
         allowBrowserProcess,
+        allowProcessSignals,
         enableWeakerNetworkIsolation,
         allowAppleEvents,
         logTag,
