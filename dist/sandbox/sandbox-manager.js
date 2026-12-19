@@ -7,7 +7,6 @@ import { MaskedFileStore, buildMaskedFileBinds, } from './credential-mask-files.
 import { buildMaskedEnvVars } from './credential-mask-env.js';
 import { createMitmCA, CRL_PATH, disposeMitmCA, } from './mitm-ca.js';
 import { logForDebugging } from '../utils/debug.js';
-import { whichSync } from '../utils/which.js';
 import { getPlatform, getWslVersion } from '../utils/platform.js';
 import * as fs from 'fs';
 import { randomBytes, X509Certificate } from 'node:crypto';
@@ -17,6 +16,7 @@ import { startLinuxSandboxViolationMonitor, } from './linux-violation-monitor.js
 import { checkWindowsDependencies, wrapCommandWithSandboxWindows, parseWindowsBinShell, expandWindowsFsPaths, stampWindowsAcl, restoreWindowsAcl, grantWindowsAcl, revokeWindowsAcl, getWindowsSandboxUserStatus, getWindowsSandboxCaCert, verifyWindowsWfpEgress, resolveSrtWin, DEFAULT_WINDOWS_PROXY_PORT_RANGE, } from './windows-sandbox-utils.js';
 import { getDefaultWritePaths, containsGlobChars, removeTrailingGlobSuffix, expandGlobPattern, } from './sandbox-utils.js';
 import { SandboxViolationStore } from './sandbox-violation-store.js';
+import { DEFAULT_SANDBOX_TMPDIR, ensureSandboxTempDirectory, } from './sandbox-temp-dir.js';
 import { canonicalizeHost, isValidHost, redactUrl, resolveParentProxy, } from './parent-proxy.js';
 import { matchesDomainPattern } from './domain-pattern.js';
 import { EOL } from 'node:os';
@@ -574,10 +574,9 @@ function createManager(legacySingleton) {
     }
     /**
      * Check sandbox dependencies for the current platform
-     * @param ripgrepConfig - Ripgrep command to check. If not provided, uses config from initialization or defaults to 'rg'
      * @returns { warnings, errors } - errors mean sandbox cannot run, warnings mean degraded functionality
      */
-    function checkDependencies(ripgrepConfig) {
+    function checkDependencies() {
         if (!isSupportedPlatform()) {
             return { errors: ['Unsupported platform'], warnings: [] };
         }
@@ -585,17 +584,11 @@ function createManager(legacySingleton) {
         const warnings = [];
         const platform = getPlatform();
         if (platform === 'linux') {
-            // ripgrep is Linux-only: it's used by linuxGetMandatoryDenyPaths() to
-            // expand glob deny-patterns to concrete paths for bwrap. macOS seatbelt
-            // profiles take regex patterns directly, so rg is never invoked there.
-            const rgToCheck = ripgrepConfig ?? config?.ripgrep ?? { command: 'rg' };
-            if (whichSync(rgToCheck.command) === null) {
-                errors.push(`ripgrep (${rgToCheck.command}) not found`);
-            }
             const linuxDeps = checkLinuxDependencies({
                 seccompConfig: config?.seccomp,
                 bwrapPath: config?.bwrapPath,
                 socatPath: config?.socatPath,
+                enableWeakerNestedSandbox: config?.enableWeakerNestedSandbox,
             });
             errors.push(...linuxDeps.errors);
             warnings.push(...linuxDeps.warnings);
@@ -893,12 +886,6 @@ function createManager(legacySingleton) {
     function getAllowAppleEvents() {
         return config?.allowAppleEvents;
     }
-    function getRipgrepConfig() {
-        return config?.ripgrep ?? { command: 'rg' };
-    }
-    function getMandatoryDenySearchDepth() {
-        return config?.mandatoryDenySearchDepth ?? 3;
-    }
     function getSeccompConfig() {
         return config?.seccomp;
     }
@@ -961,6 +948,7 @@ function createManager(legacySingleton) {
         logForDebugging(msg, { level: 'warn' });
     }
     async function wrapWithSandbox(command, binShell, customConfig, abortSignal) {
+        abortSignal?.throwIfAborted();
         const platform = getPlatform();
         warnAllowedIPsIgnoredOutsideMacOS(customConfig);
         // filesystem.disabled bypasses ALL filesystem rule generation. Both
@@ -975,13 +963,16 @@ function createManager(legacySingleton) {
         const fsDisabled = customConfig?.filesystem !== undefined
             ? (customConfig.filesystem.disabled ?? false)
             : (config?.filesystem.disabled ?? false);
+        if (!fsDisabled && (platform === 'macos' || platform === 'linux')) {
+            ensureSandboxTempDirectory(DEFAULT_SANDBOX_TMPDIR);
+        }
         // Credential env handling is independent of filesystem policy: unsetEnvVars /
         // setEnvVars must be applied even when fsDisabled (the credential file
         // deny-reads are dropped, but env scrubbing still happens).
         const credentialRestrictions = getCredentialRestrictions(customConfig?.credentials ?? config?.credentials, customConfig?.network?.allowedDomains ?? config?.network?.allowedDomains);
         // Get configs - use custom if provided, otherwise fall back to main config
         // If neither exists, defaults to empty arrays (most restrictive)
-        // Always include default system write paths (like /dev/null, /tmp/claude)
+        // Always include default system write paths (like /dev/null, /tmp/agents)
         //
         // Strip trailing /** and filter remaining globs on Linux (bwrap needs
         // real paths, not globs; macOS subpath matching is also recursive so
@@ -1074,7 +1065,7 @@ function createManager(legacySingleton) {
         const allowBrowserProcess = customConfig?.allowBrowserProcess ?? config?.allowBrowserProcess;
         switch (platform) {
             case 'macos':
-                // macOS sandbox profile supports glob patterns directly, no ripgrep needed
+                // macOS sandbox profiles support glob patterns directly.
                 return wrapCommandWithSandboxMacOS({
                     command,
                     needsNetworkRestriction,
@@ -1096,6 +1087,7 @@ function createManager(legacySingleton) {
                     ignoreViolations: getIgnoreViolations(),
                     allowPty,
                     allowBrowserProcess,
+                    allowProcessSignals: customConfig?.allowProcessSignals ?? config?.allowProcessSignals,
                     enableWeakerNetworkIsolation: getEnableWeakerNetworkIsolation(),
                     allowAppleEvents: getAllowAppleEvents(),
                     binShell,
@@ -1128,13 +1120,10 @@ function createManager(legacySingleton) {
                     enableWeakerNestedSandbox: getEnableWeakerNestedSandbox(),
                     allowAllUnixSockets: getAllowAllUnixSockets(),
                     binShell,
-                    ripgrepConfig: getRipgrepConfig(),
-                    mandatoryDenySearchDepth: getMandatoryDenySearchDepth(),
                     seccompConfig: getSeccompConfig(),
                     bwrapPath: config?.bwrapPath,
                     socatPath: config?.socatPath,
                     observeSocketPath: linuxMonitor?.observeSocketPath,
-                    abortSignal,
                 });
             case 'windows':
                 // Windows wraps to an argv array, not a shell string. Forcing

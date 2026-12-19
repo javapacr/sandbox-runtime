@@ -22,6 +22,8 @@ export function createHttpProxyServer(options) {
     };
     // Handle CONNECT requests for HTTPS traffic
     server.on('connect', async (req, socket, head) => {
+        ;
+        socket.setNoDelay(true);
         // Attach error handler immediately to prevent unhandled errors
         socket.on('error', err => {
             logForDebugging(`Client socket error: ${err.message}`, { level: 'error' });
@@ -118,6 +120,7 @@ export function createHttpProxyServer(options) {
                 else {
                     upstream = await dialDirect(hostname, port);
                 }
+                upstream.setNoDelay(true);
             }
             catch (err) {
                 logForDebugging(`CONNECT tunnel failed: ${err.message}`, {
