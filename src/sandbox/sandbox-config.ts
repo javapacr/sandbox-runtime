@@ -7,7 +7,7 @@ import type { FilterRequestCallback } from './request-filter.js'
 
 import { isIP } from 'node:net'
 import { isAbsolute } from 'node:path'
-import { z } from 'zod'
+import { z } from 'zod/v3'
 import { isInjectHostCoveredByAllowedDomains } from './domain-pattern.js'
 
 /**
@@ -717,7 +717,7 @@ export const NetworkConfigSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'If true, allow all Unix sockets (disables blocking on both platforms).',
+      'If true, allow all Unix sockets (disables blocking on both platforms). On Linux this also unblocks VM sockets (AF_VSOCK).',
     ),
   allowLocalBinding: z
     .boolean()
@@ -855,8 +855,7 @@ export const FilesystemConfigSchema = z.object({
     .optional()
     .describe(
       'Disable all filesystem policy enforcement. When true, no read or write rules are emitted: ' +
-        'denyRead/allowRead/allowWrite/denyWrite are ignored, and the built-in mandatory write ' +
-        'protections (shell rc files and .mcp.json) are NOT applied. Use only when the sandboxed process ' +
+        'denyRead/allowRead/allowWrite/denyWrite are ignored. Use only when the sandboxed process ' +
         'is trusted with full host filesystem access. Network and credential-env restrictions ' +
         'still apply. On Linux, /dev is still replaced by the bwrap minimal devtmpfs.',
     ),
@@ -885,23 +884,6 @@ export const IgnoreViolationsConfigSchema = z
   .describe(
     'Map of command patterns to filesystem paths to ignore violations for. Use "*" to match all commands',
   )
-
-/**
- * Ripgrep configuration schema
- */
-export const RipgrepConfigSchema = z.object({
-  command: z.string().describe('The ripgrep command to execute'),
-  args: z
-    .array(z.string())
-    .optional()
-    .describe('Additional arguments to pass before ripgrep args'),
-  argv0: z
-    .string()
-    .optional()
-    .describe(
-      'Override argv[0] when spawning (for multicall binaries that dispatch on argv[0])',
-    ),
-})
 
 /**
  * Configuration for locating/invoking the `srt-win` helper (Windows
@@ -1043,18 +1025,15 @@ export const SandboxRuntimeConfigSchema = z
           'network restrictions), and can script running apps subject to TCC automation consent. ' +
           'Default: false.',
       ),
-    ripgrep: RipgrepConfigSchema.optional().describe(
-      'Custom ripgrep configuration (default: { command: "rg" })',
-    ),
-    mandatoryDenySearchDepth: z
-      .number()
-      .int()
-      .min(1)
-      .max(10)
+    allowProcessSignals: z
+      .boolean()
       .optional()
       .describe(
-        'Maximum directory depth to search for dangerous files on Linux (default: 3). ' +
-          'Higher values provide more protection but slower performance.',
+        'Allow signaling processes outside the current sandbox (macOS only). ' +
+          'Useful for stopping a dev server started by an earlier sandboxed command. ' +
+          'Normal OS signal permissions still apply, but this also allows signaling ' +
+          'unrelated processes owned by the user. Only enable from trusted configuration. ' +
+          'Default: false.',
       ),
     allowPty: z
       .boolean()
@@ -1291,7 +1270,6 @@ export type CredentialsConfig = z.infer<typeof CredentialsConfigSchema>
 export type IgnoreViolationsConfig = z.infer<
   typeof IgnoreViolationsConfigSchema
 >
-export type RipgrepConfig = z.infer<typeof RipgrepConfigSchema>
 export type SeccompConfig = z.infer<typeof SeccompConfigSchema>
 export type SrtWinConfig = z.infer<typeof SrtWinConfigSchema>
 export type WindowsConfig = z.infer<typeof WindowsConfigSchema>

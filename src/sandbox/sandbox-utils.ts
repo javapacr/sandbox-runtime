@@ -3,47 +3,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { getPlatform } from '../utils/platform.js'
 import { logForDebugging } from '../utils/debug.js'
-
-/**
- * Dangerous files that should be protected from writes.
- * These files can be used for code execution or data exfiltration.
- */
-export const DANGEROUS_FILES = [
-  '.gitconfig',
-  '.bashrc',
-  '.bash_profile',
-  '.zshrc',
-  '.zprofile',
-  '.profile',
-  '.ripgreprc',
-  '.mcp.json',
-] as const
-
-/**
- * Dangerous directories that should be protected from writes.
- * These directories contain sensitive configuration or executable files.
- */
-export const DANGEROUS_DIRECTORIES = [] as const
-
-/**
- * Get the list of dangerous directories to deny writes to.
- */
-export function getDangerousDirectories(): string[] {
-  return [...DANGEROUS_DIRECTORIES]
-}
-
-/**
- * Normalizes a path for case-insensitive comparison.
- * This prevents bypassing security checks using mixed-case paths on case-insensitive
- * filesystems (macOS/Windows) like `.cLauDe/Settings.locaL.json`.
- *
- * We always normalize to lowercase regardless of platform for consistent security.
- * @param path The path to normalize
- * @returns The lowercase path for safe comparison
- */
-export function normalizeCaseForComparison(pathStr: string): string {
-  return pathStr.toLowerCase()
-}
+import { DEFAULT_SANDBOX_TMPDIR } from './sandbox-temp-dir.js'
 
 /**
  * Check if a path pattern contains glob characters
@@ -359,8 +319,8 @@ export function getDefaultWritePaths(): string[] {
     '/dev/tty',
     '/dev/dtracehelper',
     '/dev/autofs_nowait',
-    '/tmp/claude',
-    '/private/tmp/claude',
+    DEFAULT_SANDBOX_TMPDIR,
+    `/private${DEFAULT_SANDBOX_TMPDIR}`,
     path.join(homeDir, '.npm/_logs'),
     path.join(homeDir, '.claude/debug'),
   ]
@@ -409,14 +369,14 @@ export function generateProxyEnvVars(
   // TMPDIR is overridden so temp-file writers land in a path the FS sandbox
   // allows (getDefaultWritePaths). When filesystem policy is disabled
   // (writeConfig === undefined → skipTmpdir), the host TMPDIR is already
-  // writable and /tmp/claude may not exist, so leave it untouched.
+  // writable, so leave it untouched.
   // CLAUDE_CODE_TMPDIR is the current name; CLAUDE_TMPDIR is kept for
   // backwards compatibility (#141).
   if (!skipTmpdir) {
     const tmpdir =
       process.env.CLAUDE_CODE_TMPDIR ||
       process.env.CLAUDE_TMPDIR ||
-      '/tmp/claude'
+      DEFAULT_SANDBOX_TMPDIR
     envVars.push(`TMPDIR=${tmpdir}`)
   }
 
