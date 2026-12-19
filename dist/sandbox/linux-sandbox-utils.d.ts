@@ -42,12 +42,6 @@ export interface LinuxSandboxParams {
     enableWeakerNestedSandbox?: boolean;
     allowAllUnixSockets?: boolean;
     binShell?: string;
-    ripgrepConfig?: {
-        command: string;
-        args?: string[];
-    };
-    /** Maximum directory depth to search for dangerous files (default: 3) */
-    mandatoryDenySearchDepth?: number;
     /** Custom seccomp binary paths */
     seccompConfig?: SeccompConfig;
     /** Absolute path to the bwrap binary (default: resolve "bwrap" via PATH) */
@@ -59,8 +53,6 @@ export interface LinuxSandboxParams {
      *  (via SRT_OBSERVE_SOCK) to install a USER_NOTIF observation filter and
      *  stream observed write-intent paths over that socket as newline JSON. */
     observeSocketPath?: string;
-    /** Abort signal to cancel the ripgrep scan */
-    abortSignal?: AbortSignal;
 }
 /**
  * Clean up mount point files created by bwrap for non-existent deny paths.
@@ -110,7 +102,22 @@ export type LinuxDependencyOptions = {
     seccompConfig?: SeccompConfig;
     bwrapPath?: string;
     socatPath?: string;
+    /**
+     * When false (the default secure mode), dependency checks probe whether
+     * bwrap can mount a private /proc. This fails in unprivileged containers
+     * (e.g. Docker's default), where the fix is to enable the weaker nested
+     * sandbox. Skip the probe when the weaker mode is already requested.
+     */
+    enableWeakerNestedSandbox?: boolean;
 };
+/**
+ * Probe whether bwrap can mount a private /proc with the same namespace flags
+ * the secure path uses (`--unshare-user --cap-drop ALL --unshare-pid --proc
+ * /proc`). Returns true when the mount succeeds. In unprivileged containers
+ * this fails with "Can't mount proc on /newroot/proc: Operation not
+ * permitted", which otherwise surfaces cryptically on every command.
+ */
+export declare function canMountPrivateProc(bwrapPath?: string): boolean;
 /**
  * Get detailed status of Linux sandbox dependencies
  */
@@ -172,6 +179,9 @@ export declare function initializeLinuxNetworkBridge(httpProxyPort: number, sock
  *
  * The seccomp-bpf filter blocks socket(AF_UNIX, ...) syscalls, preventing:
  * - Creating new Unix domain socket file descriptors
+ *
+ * It also blocks socket(AF_VSOCK, ...): the network namespace does not fence
+ * VM sockets, so one would reach out of the sandbox past the proxies.
  *
  * Security limitations:
  * - Does NOT block operations (bind, connect, sendto, etc.) on inherited Unix socket FDs

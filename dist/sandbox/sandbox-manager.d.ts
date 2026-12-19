@@ -10,10 +10,7 @@ export interface ISandboxManager {
     initialize(runtimeConfig: SandboxRuntimeConfig, sandboxAskCallback?: SandboxAskCallback, enableLogMonitor?: boolean): Promise<void>;
     isSupportedPlatform(): boolean;
     isSandboxingEnabled(): boolean;
-    checkDependencies(ripgrepConfig?: {
-        command: string;
-        args?: string[];
-    }): SandboxDependencyCheck;
+    checkDependencies(): SandboxDependencyCheck;
     getFsReadConfig(): FsReadRestrictionConfig;
     getFsWriteConfig(): FsWriteRestrictionConfig;
     getNetworkRestrictionConfig(): NetworkRestrictionConfig;
